@@ -10,7 +10,8 @@
 <div class="actions"><button id="prev">上一组</button><button class="primary" id="play"></button><button id="next">下一组</button></div><div id="extra"></div></section>
 <details id="bank"><summary id="summary"></summary><div id="list"></div></details><footer id="foot"></footer></main>
 <dialog id="picker"><div class="row"><h3 class="fill">选择 2 或 3 个音标</h3><button onclick="picker.close()">取消</button></div><p>再次点击可取消选择。bet 的元音也常标作 /e/。</p><div id="options"></div><p id="hint"></p><button class="primary" style="width:100%" id="apply">开始练习</button></dialog>
-<dialog id="prefs"><h3>练习设置</h3><label>英语语音<select id="accent"><option value="en-US">美式英语</option><option value="en-GB">英式英语</option></select></label><label>播放速度<select id="rate"><option>0.75</option><option selected>0.9</option><option>1</option></select></label><label>跟读留白<select id="gap"><option>1 秒</option><option selected>2 秒</option><option>3 秒</option><option>5 秒</option></select></label><label>每组循环<select id="rounds"><option>1</option><option selected>2</option><option>3</option><option>5</option></select></label><label>自动练到最后一组<input type="checkbox" id="auto"></label><p>示范使用设备的英语合成语音。请确保系统已安装对应英语语音包。练习时间和成绩仅保存在当前浏览器。</p><button class="primary" style="width:100%" id="save">完成</button></dialog>
+<dialog id="prefs"><h3>练习设置</h3><label>英语语音<select id="accent"><option value="mp3">内置美音 MP3</option><option value="en-US">系统美音</option><option value="en-GB">系统英音</option></select></label><label>播放速度<select id="rate"><option>0.75</option><option selected>0.9</option><option>1</option></select></label><label>跟读留白<select id="gap"><option>1 秒</option><option selected>2 秒</option><option>3 秒</option><option>5 秒</option></select></label><label>每组循环<select id="rounds"><option>1</option><option selected>2</option><option>3</option><option>5</option></select></label><label>自动练到最后一组<input type="checkbox" id="auto"></label><p>默认播放内置美式合成音频，无需安装语音包。系统语音播放失败时会尝试内置美音。练习时间和成绩仅保存在当前浏览器。</p><button class="primary" style="width:100%" id="save">完成</button></dialog>
+<script src="./audio-v2.js"></script>
 <script>
 const $=s=>document.getElementById(s), icon=d=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+d+'"/></svg>',wave=icon('M2 10v4M7 6v12M12 2v20M17 7v10M22 10v4'),speaker=icon('M3 9h4l5-5v16l-5-5H3z M16 9q3 3 0 6 M19 5q7 7 0 14'),start=icon('M6 4L20 12L6 20Z')
 $('logo').innerHTML=wave;$('settings').innerHTML=icon('M3 6h5m4 0h9M3 17h10m4 0h4M8 4h4v4H8zM13 15h4v4h-4z')
@@ -54,7 +55,7 @@ dip - deep - - - - - - dope
 const read=k=>{try{return JSON.parse(localStorage.getItem('ipa'+k))}catch{}},write=(k,v)=>{try{localStorage.setItem('ipa'+k,JSON.stringify(v))}catch{}}
 let selected=read('sel')||[0,1],draft,groups,pos=0,mode=0,run=0,busy=false,answer=-1,chosen=-1,heard=false,target=0,rec,stream,url,last=0,day=new Date().toDateString(),data=read(day)||{sec:0}
 const config=['accent','gap','rounds','rate','auto']
-config.forEach((id,i)=>{let v=read('config')?.[i];if(v!=null)$(id)[i===4?'checked':'value']=v})
+config.forEach((id,i)=>{let v=read('config')?.[i];if(v!=null && (i!==0 || read('audioV2')))$(id)[i===4?'checked':'value']=v})
 function clock(){let d=new Date().toDateString();if(day!==d){day=d;data={sec:0};render()}if(document.visibilityState==='visible'&&Date.now()-last<12000){data.sec++;write(day,data)}$('time').textContent='今日 '+Math.floor(data.sec/60)+':'+String(data.sec%60).padStart(2,'0')+' / 30 分钟'}
 clock();setInterval(clock,1000);document.addEventListener('click',()=>last=Date.now())
 function build(sel){let g=words.map(r=>sel.map(i=>r[i])).filter(a=>a.every(w=>w&&w!=='-')).map(a=>({a,match:true}))
@@ -66,7 +67,7 @@ function toggle(i){if(draft.includes(i))draft=draft.filter(x=>x!==i);else if(dra
 $('choose').onclick=()=>{stop();draft=[...selected];options();$('picker').showModal()}
 $('apply').onclick=()=>{selected=draft;write('sel',selected);$('picker').close();init()}
 $('settings').onclick=()=>{stop();$('prefs').showModal()}
-$('save').onclick=()=>{write('config',config.map((id,i)=>$(id)[i===4?'checked':'value']));$('prefs').close();render()}
+$('save').onclick=()=>{write('audioV2',true);write('config',config.map((id,i)=>$(id)[i===4?'checked':'value']));$('prefs').close();render()}
 function init(){groups=build(selected);move(0)}
 function move(n){stop();pos=(n+groups.length)%groups.length;answer=Math.floor(Math.random()*selected.length);chosen=-1;heard=false;target=0;clearClip();render()}
 document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>{mode=i;move(pos)})
@@ -84,24 +85,67 @@ $('prev').disabled=pos===0;$('next').textContent=mode===1?'下一题':pos===grou
 $('play').innerHTML=start+['连续跟读',heard?'再听一次':'播放题目','听示范'][mode]
 $('bank').hidden=mode===1;$('summary').textContent='本轮词表 · '+groups.length+' 组'
 $('list').innerHTML=groups.map((o,i)=>'<button class="'+(i===pos?'on':'')+'" onclick="move('+i+')">'+o.a.join(' / ')+'</button>').join('')
-$('foot').textContent=($('accent').value==='en-US'?'美式':'英式')+'合成语音　·　'+$('rate').value+' 倍速'+(mode===0?'　·　留白 '+$('gap').value+'　·　每组 '+$('rounds').value+' 遍':'')
+$('foot').textContent=$('accent').selectedOptions[0].textContent+'　·　'+$('rate').value+' 倍速'+(mode===0?'　·　留白 '+$('gap').value+'　·　每组 '+$('rounds').value+' 遍':'')
 $('extra').hidden=mode!==2;$('extra').innerHTML=mode===2?'<button onclick="record()" id="mic">开始录音</button>'+(url?'<button onclick="compare()">示范与录音连播</button><br><audio controls src="'+url+'"></audio>':'')+'<p>录音仅在本页临时保存，切换单词或模式后清除。</p>':''
 }
 function clearClip(){if(url)URL.revokeObjectURL(url);url=null}
 function release(){if(rec?.state==='recording')rec.stop();stream?.getTracks().forEach(t=>t.stop());stream=null}
-function stop(){run++;busy=false;release();window.speechSynthesis?.cancel();document.querySelector('audio')?.pause();if(groups)render()}
+const player=new Audio()
+let cancelPlayback=null
+function halt(){cancelPlayback?.();player.pause();try{window.speechSynthesis?.cancel()}catch{}}
+function stop(){run++;busy=false;release();halt();document.querySelector('audio')?.pause();if(groups)render()}
 function tap(i){
 if(mode===1&&chosen<0){if(!heard)return say('请先播放题目');chosen=i;let k=selected[answer];data[k]??=[0,0];data[k][1]++;if(i===answer)data[k][0]++;write(day,data);stop();return}
-if(mode===2&&target!==i){target=i;clearClip()}stop();playOne(i,run)}
+if(mode===2&&target!==i){target=i;clearClip()}stop();playOne(i,run).then(ok=>{if(ok)say('已播放 '+groups[pos].a[i]+'，点卡片可重听')})}
+function sound(word,voice){
+ return new Promise(resolve=>{
+ let done=false,timer
+ function finish(ok){
+   if(done)return
+   done=true;clearTimeout(timer);cancelPlayback=null
+   player.onended=player.onerror=null
+   resolve(ok)
+ }
+ cancelPlayback=()=>finish(false)
+ timer=setTimeout(()=>{finish(false);halt()},voice==='mp3'?6000:3600)
+ try{
+   let speed=Number($('rate').value)
+   if(voice==='mp3'){
+     let bytes=window.audioBank?.[word]
+     if(!bytes)return finish(false)
+     player.onended=()=>finish(player.currentTime>0.1)
+     player.onerror=()=>finish(false)
+     player.src='data:audio/mpeg;base64,'+bytes
+     player.defaultPlaybackRate=speed;player.playbackRate=speed
+     player.play()?.catch(()=>finish(false))
+   }else{
+     let u=new SpeechSynthesisUtterance(word)
+     u.rate=speed;u.lang=voice
+     let v=speechSynthesis.getVoices().find(v=>v.lang.replace('_','-')===voice)
+     if(v)u.voice=v
+     u.onend=()=>finish(true);u.onerror=()=>finish(false)
+     speechSynthesis.speak(u)
+   }
+ }catch{finish(false)}
+ })
+}
 async function playOne(i,id,hidden=false){
-if(!window.speechSynthesis||!window.SpeechSynthesisUtterance){say('请用支持英语语音的 Chrome 或 Edge 打开');return false}
-let u=new SpeechSynthesisUtterance(groups[pos].a[i]);u.lang=$('accent').value;u.rate=Number($('rate').value)
-let v=speechSynthesis.getVoices().find(v=>v.lang.replace('_','-')===u.lang);if(v)u.voice=v
-let tile=$('cards').children[i];if(!hidden)tile.classList.add('playing')
-let ok=await new Promise(resolve=>{let timer=setTimeout(()=>resolve(false),9000);u.onend=()=>{clearTimeout(timer);resolve(true)};u.onerror=()=>{clearTimeout(timer);resolve(false)};speechSynthesis.speak(u)})
-if(id!==run)return false
-if(mode!==2)tile.classList.remove('playing')
-if(!ok){stop();say('播放失败，请检查英语语音包，或换用 Chrome / Edge');return false}last=Date.now();return true}
+ let word=groups[pos].a[i],voice=$('accent').value
+ let tile=$('cards').children[i];if(!hidden)tile.classList.add('playing')
+ let ok=await sound(word,voice)
+ if(id!==run)return false
+ if(!ok){
+   halt()
+   let fallback=voice==='mp3'?'en-US':'mp3'
+   say(fallback==='mp3'?'正在改用内置美音':'正在尝试系统美音')
+   ok=await sound(word,fallback)
+   if(id!==run)return false
+   if(ok){$('accent').value=fallback;$('foot').textContent='已临时切换至'+$('accent').selectedOptions[0].textContent}
+ }
+ tile.classList.remove('playing')
+ if(!ok){stop();say('未能播放，请刷新页面或用手机 Chrome 打开，检查媒体音量和网站声音权限');return false}
+ last=Date.now();return true
+}
 $('play').onclick=async()=>{
 if(busy||stream){stop();return}stop();let id=run
 if(mode===1){if(await playOne(answer,id,true)){heard=true;render()}return}
